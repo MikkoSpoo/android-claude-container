@@ -44,16 +44,54 @@ A shell alias saves typing: `alias adev=~/dev/android-claude-container/run.sh`.
 
 `run.sh` does the following:
 
-- Creates two named volumes the first time: `gradle-cache` (Gradle's
-  downloads and build cache) and `claude-config` (Claude's login). They live
-  outside every repo, survive `--rm`, and are shared by all projects.
+- Creates two named volumes per project the first time:
+  `gradle-cache-<name>` (Gradle's downloads and build cache) and
+  `claude-config-<name>` (Claude's login), where `<name>` is the project
+  folder's name, lowercased. They live outside every repo and survive `--rm`.
 - Starts the container with `--rosetta`, `--cpus 6 --memory 8G`, and the
   current folder at `/workspace`. Apple Container's default VM has 1 GB,
   which is too little for Gradle.
 - Passes `ANTHROPIC_API_KEY` through if it is set on the Mac.
+- Passes your Mac's git `user.name` and `user.email` (if set) as
+  `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL`/`GIT_COMMITTER_NAME`/`GIT_COMMITTER_EMAIL`,
+  so commits made in the container are yours. They are never stored in the image.
 
 Change it with environment variables: `PROJECT_DIR`, `IMAGE`, `CPUS`,
-`MEMORY`, and `RUN_ARGS` for any extra `container run` options.
+`MEMORY`, `SHARED_VOLUMES`, and `RUN_ARGS` for any extra `container run` options.
+
+### Several projects at once
+
+Each container is its own small VM, and a named volume can only be attached
+to one VM at a time. That's why `run.sh` gives every project its own volumes,
+so you can run containers for several projects side by side. What this means:
+
+- Each project has its own Gradle cache, so the first build of each project
+  downloads its dependencies again.
+- Each project needs its own Claude login, once: run `claude` and log in the
+  first time you use a project.
+
+To go back to one shared cache and login for all projects, set
+`SHARED_VOLUMES=1` (uses the volumes `gradle-cache` and `claude-config`).
+Then only one container can run at a time.
+
+Old volumes take up space until you remove them: `container volume list`,
+then `container volume rm <name>`.
+
+## Credentials
+
+The full rules for people and agents are in [AGENTS.md](AGENTS.md). In short:
+
+- No tokens, keys or passwords in the image, the Containerfile, scripts,
+  repos, commits or logs.
+- The container has no GitHub credentials, by design. Commit inside it if you
+  like, but push from the Mac.
+- If you ever need to push from the container, use a fine-grained token
+  limited to that one repo, passed at runtime as an environment variable
+  (`RUN_ARGS="-e GH_TOKEN=$GH_TOKEN"` with `GH_TOKEN` set only in your Mac shell), and
+  never written to disk.
+- `ANTHROPIC_API_KEY` is only passed through from the Mac's environment.
+  (Like all `-e KEY=value` options, its value is visible in `ps` on the Mac
+  while the container runs.)
 
 `--rosetta` matters. The Android SDK's native tools (aapt2, zipalign, adb)
 only exist for Linux x86_64, and Rosetta runs them inside this arm64
@@ -70,6 +108,12 @@ $ANDROID_HOME/build-tools/36.0.0/aapt2 version  # proves Rosetta works
 adb version
 claude --version
 ```
+
+`sdkmanager`, `avdmanager` and `adb` are on `PATH` in every shell
+(`$ANDROID_HOME/cmdline-tools/latest/bin` and `$ANDROID_HOME/platform-tools`).
+Google is moving `sdkmanager`'s job into a new `android sdk` command. This
+image still uses `sdkmanager`; switch the Containerfile over once
+`android sdk` is in the command-line tools package and stable.
 
 If `aapt2 version` fails even with `--rosetta`, build the amd64 variant.
 Everything then runs under Rosetta, so it's slower but simpler:

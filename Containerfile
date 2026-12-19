@@ -37,7 +37,17 @@ ENV DEBIAN_FRONTEND=noninteractive \
     GRADLE_HOME=/opt/gradle \
     GRADLE_USER_HOME=/home/dev/.gradle \
     CLAUDE_CONFIG_DIR=/home/dev/.claude
+# sdkmanager, avdmanager (cmdline-tools) and adb (platform-tools) on PATH.
+# ENV covers `container run ... <cmd>`; the profile.d script below covers login
+# shells (`bash -l`, the default CMD), because Debian's /etc/profile resets PATH.
 ENV PATH=/home/dev/.local/bin:${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools:${GRADLE_HOME}/bin:${JAVA_HOME}/bin:${PATH}
+RUN printf '%s\n' \
+      '# Re-add tool paths that /etc/profile resets (see Containerfile).' \
+      'for d in "$JAVA_HOME/bin" "$GRADLE_HOME/bin" "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/cmdline-tools/latest/bin" "$HOME/.local/bin"; do' \
+      '  case ":$PATH:" in *":$d:"*) ;; *) PATH="$d:$PATH" ;; esac' \
+      'done' \
+      'export PATH' \
+      > /etc/profile.d/android-path.sh
 
 # --- OS packages, JDK 17, and the x86_64 runtime for the SDK's native tools ---
 RUN set -eux; \
